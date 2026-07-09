@@ -1,6 +1,8 @@
 import React, { useRef, useCallback, useEffect, useState } from "react";
 import Webcam from "react-webcam";
 import * as faceapi from "face-api.js";
+import * as cocoSsd from "@tensorflow-models/coco-ssd";
+import "@tensorflow/tfjs";
 import { addDays } from "date-fns";
 import toast from "react-hot-toast";
 import api from "../../services/api";
@@ -20,6 +22,7 @@ const FACE_EMBEDDING_RETENTION_DAYS = 365;
 
 export default function WebcamVerification({ mode, onSuccess, onLockout, isActive = true }: Props) {
   const webcamRef = useRef<Webcam>(null);
+  const cocoModelRef = useRef<cocoSsd.ObjectDetection | null>(null);
   const [modelsLoaded, setModelsLoaded] = useState(false);
   const [consentGiven, setConsentGiven] = useState(false);
   const [liveness, setLiveness] = useState<"idle" | "checking" | "passed" | "failed">("idle");
@@ -30,18 +33,20 @@ export default function WebcamVerification({ mode, onSuccess, onLockout, isActiv
   const consecutiveFailsRef = useRef(0);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // Load face-api models from /public/models
+  // Load face-api models and COCO-SSD from /public/models
   useEffect(() => {
     async function load() {
       try {
-        await Promise.all([
+        const results = await Promise.all([
           faceapi.nets.tinyFaceDetector.loadFromUri(MODELS_URL),
           faceapi.nets.faceLandmark68TinyNet.loadFromUri(MODELS_URL),
           faceapi.nets.faceRecognitionNet.loadFromUri(MODELS_URL),
+          cocoSsd.load(),
         ]);
+        cocoModelRef.current = results[3] as cocoSsd.ObjectDetection;
         setModelsLoaded(true);
       } catch {
-        toast.error("Failed to load face recognition models. Ensure /public/models is populated.");
+        toast.error("Failed to load recognition models. Ensure /public/models is populated.");
       }
     }
     load();
@@ -57,6 +62,60 @@ export default function WebcamVerification({ mode, onSuccess, onLockout, isActiv
     if (!detection) return null;
     return Array.from(detection.descriptor);
   }, [modelsLoaded]);
+
+  // Returns both the face bounding box and descriptor in a single detection pass
+  const getFullDetection = useCallback(async (): Promise<{
+    embedding: number[];
+    faceBox: { x: number; y: number; width: number; height: number };
+  } | null> => {
+    const video = webcamRef.current?.video;
+    if (!video || !modelsLoaded) return null;
+    const detection = await faceapi
+      .detectSingleFace(video, new faceapi.TinyFaceDetectorOptions())
+      .withFaceLandmarks(true)
+      .withFaceDescriptor();
+    if (!detection) return null;
+    const { x, y, width, height } = detection.detection.box;
+    return { embedding: Array.from(detection.descriptor), faceBox: { x, y, width, height } };
+  }, [modelsLoaded]);
+
+  // Runs COCO-SSD object detection and returns a flag with reason if suspicious content found
+  const runObjectDetection = useCallback(
+    async (faceBox?: { x: number; y: number; width: number; height: number }): Promise<{
+      flagged: boolean;
+      reason: string;
+    }> => {
+      const video = webcamRef.current?.video;
+      if (!video || !cocoModelRef.current) return { flagged: false, reason: "" };
+
+      const predictions = await cocoModelRef.current.detect(video);
+
+      const persons = predictions.filter((p) => p.class === "person");
+      if (persons.length > 1) {
+        return { flagged: true, reason: "Multiple people detected in frame" };
+      }
+
+      const phone = predictions.find((p) => p.class === "cell phone");
+      if (phone) {
+        return { flagged: true, reason: "Phone detected in frame" };
+      }
+
+      if (faceBox) {
+        const otherObjects = predictions.filter(
+          (p) => p.class !== "person" && p.class !== "cell phone"
+        );
+        for (const obj of otherObjects) {
+          const [ox, oy, ow, oh] = obj.bbox;
+          if (overlaps(faceBox, { x: ox, y: oy, width: ow, height: oh })) {
+            return { flagged: true, reason: `Object detected near face: ${obj.class}` };
+          }
+        }
+      }
+
+      return { flagged: false, reason: "" };
+    },
+    []
+  );
 
   // Liveness: ask user to blink (landmark-based eye-openness check)
   const runLivenessCheck = useCallback(async () => {
@@ -123,34 +182,51 @@ export default function WebcamVerification({ mode, onSuccess, onLockout, isActiv
 
     intervalRef.current = setInterval(async () => {
       if (locked) return;
-      const embedding = await getEmbedding();
-      if (!embedding) {
+
+      const faceResult = await getFullDetection();
+
+      if (!faceResult) {
         consecutiveFailsRef.current++;
+        setStatus("No face detected in frame");
       } else {
-        try {
-          const { data } = await api.post("/verify/face/verify", { embedding });
-          if (!data.passed) {
-            consecutiveFailsRef.current++;
-            setStatus(`Identity check: similarity ${data.similarity} below threshold ${data.threshold}`);
-          } else {
-            consecutiveFailsRef.current = 0;
-            setStatus(`Identity verified (similarity: ${data.similarity})`);
-          }
-        } catch {
+        const { embedding, faceBox } = faceResult;
+
+        // Run face similarity and object detection in parallel
+        const [objResult, verifyResult] = await Promise.all([
+          runObjectDetection(faceBox),
+          api.post("/verify/face/verify", { embedding }).catch((err) => {
+            console.error("Face verification API error:", err);
+            return null;
+          }),
+        ]);
+
+        if (objResult.flagged) {
           consecutiveFailsRef.current++;
+          setStatus(`Object detected in frame: ${objResult.reason}`);
+        } else if (!verifyResult) {
+          consecutiveFailsRef.current++;
+          setStatus("Face verification request failed — network or server error");
+        } else if (!verifyResult.data.passed) {
+          consecutiveFailsRef.current++;
+          setStatus(
+            `Face mismatch: similarity ${verifyResult.data.similarity} below threshold ${verifyResult.data.threshold}`
+          );
+        } else {
+          consecutiveFailsRef.current = 0;
+          setStatus(`Identity verified (similarity: ${verifyResult.data.similarity})`);
         }
       }
 
       if (consecutiveFailsRef.current >= CONSECUTIVE_FAIL_THRESHOLD) {
         setLocked(true);
         setLockoutCount((c) => c + 1);
-        toast.error("Booth security alert: face verification failed. Voting locked.");
+        toast.error("Booth security alert: verification failed. Voting locked.");
         onLockout?.();
       }
     }, SIMILARITY_CHECK_INTERVAL_MS);
 
     return () => { if (intervalRef.current) clearInterval(intervalRef.current); };
-  }, [mode, isActive, modelsLoaded, consentGiven, locked, getEmbedding, onLockout]);
+  }, [mode, isActive, modelsLoaded, consentGiven, locked, getFullDetection, runObjectDetection, onLockout]);
 
   const retryVerification = () => {
     if (lockoutCount >= 3) {
@@ -211,7 +287,7 @@ export default function WebcamVerification({ mode, onSuccess, onLockout, isActiv
         />
         {!modelsLoaded && (
           <div className="absolute inset-0 flex items-center justify-center bg-black/70 text-white text-sm">
-            Loading face recognition models…
+            Loading recognition models…
           </div>
         )}
       </div>
@@ -251,4 +327,16 @@ function eyeOpenness(points: faceapi.Point[]): number {
 
 function dist(a: faceapi.Point, b: faceapi.Point): number {
   return Math.sqrt(Math.pow(a.x - b.x, 2) + Math.pow(a.y - b.y, 2));
+}
+
+function overlaps(
+  a: { x: number; y: number; width: number; height: number },
+  b: { x: number; y: number; width: number; height: number }
+): boolean {
+  return (
+    a.x < b.x + b.width &&
+    a.x + a.width > b.x &&
+    a.y < b.y + b.height &&
+    a.y + a.height > b.y
+  );
 }
