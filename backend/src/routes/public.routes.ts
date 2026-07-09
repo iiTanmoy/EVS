@@ -26,7 +26,7 @@ router.get("/elections/past", async (_req: Request, res: Response) => {
     orderBy: { endTime: "desc" },
   });
 
-  const results = elections.map((e) => ({
+  const results = elections.map((e: typeof elections[0]) => ({
     id: e.id,
     title: e.title,
     endTime: e.endTime,

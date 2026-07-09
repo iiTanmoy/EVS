@@ -157,8 +157,8 @@ router.post("/verify-otp", validate(verifyOtpSchema), async (req: Request, res: 
 
   await prisma.otp.update({ where: { id: latestOtp.id }, data: { usedAt: new Date() } });
 
-  // Generate temp password — plaintext NEVER persisted
-  const tempPassword = crypto.randomBytes(9).toString("base64url").slice(0, 12);
+  // Generate temp password with 128-bit entropy — plaintext NEVER persisted
+  const tempPassword = crypto.randomBytes(16).toString("base64url");
   const passwordHash = await bcrypt.hash(tempPassword, 12);
 
   // Ephemeral wallet for signing (voter-specific)

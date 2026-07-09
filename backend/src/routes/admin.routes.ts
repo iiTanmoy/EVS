@@ -132,7 +132,7 @@ router.post("/elections/:id/tally", async (req: Request, res: Response) => {
     const voter = await prisma.voter.findUnique({ where: { id: vote.voterId }, select: { identityHash: true } });
     if (!voter || !election.chainId) continue;
 
-    const candidate = election.candidates.find((c) => c.id === vote.candidateId);
+    const candidate = election.candidates.find((c: { id: string; chainId: number | null }) => c.id === vote.candidateId);
     if (!candidate?.chainId) continue;
 
     try {

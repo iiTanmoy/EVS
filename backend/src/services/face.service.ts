@@ -39,10 +39,13 @@ export function decryptEmbedding(ciphertext: Buffer, iv: Buffer): number[] {
 
 export function cosineSimilarity(a: number[], b: number[]): number {
   if (a.length !== b.length) throw new Error("Embedding length mismatch");
+  // Bound the dimension to a maximum known safe value to prevent unbounded iteration
+  const MAX_DIM = 512;
+  const dim = Math.min(a.length, MAX_DIM);
   let dot = 0;
   let normA = 0;
   let normB = 0;
-  for (let i = 0; i < a.length; i++) {
+  for (let i = 0; i < dim; i++) {
     dot += a[i] * b[i];
     normA += a[i] * a[i];
     normB += b[i] * b[i];

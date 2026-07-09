@@ -1,6 +1,7 @@
 import React, { useRef, useCallback, useEffect, useState } from "react";
 import Webcam from "react-webcam";
 import * as faceapi from "face-api.js";
+import { addDays } from "date-fns";
 import toast from "react-hot-toast";
 import api from "../../services/api";
 
@@ -14,6 +15,8 @@ interface Props {
 const MODELS_URL = "/models";
 const SIMILARITY_CHECK_INTERVAL_MS = 2500;
 const CONSECUTIVE_FAIL_THRESHOLD = 2;
+// Legal retention period for face embeddings after election closes
+const FACE_EMBEDDING_RETENTION_DAYS = 365;
 
 export default function WebcamVerification({ mode, onSuccess, onLockout, isActive = true }: Props) {
   const webcamRef = useRef<Webcam>(null);
@@ -103,7 +106,7 @@ export default function WebcamVerification({ mode, onSuccess, onLockout, isActiv
       return;
     }
 
-    const retainUntil = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString();
+    const retainUntil = addDays(new Date(), FACE_EMBEDDING_RETENTION_DAYS).toISOString();
     try {
       await api.post("/verify/face/store", { embedding, consentGiven: true, retainUntilIso: retainUntil });
       setStatus("Face registered successfully.");

@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 import { config } from "../config";
-import { Role } from "@prisma/client";
+import type { Role } from "../types";
 
 export interface AuthPayload {
   sub: string;       // voter ID or admin ID

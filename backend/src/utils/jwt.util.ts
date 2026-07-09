@@ -2,7 +2,7 @@ import jwt from "jsonwebtoken";
 import { prisma } from "../config/prisma";
 import { config } from "../config";
 import { AuthPayload } from "../middleware/auth.middleware";
-import { Role } from "@prisma/client";
+import type { Role } from "../types";
 import { addDays, addMinutes } from "date-fns";
 
 function parseDuration(s: string): Date {

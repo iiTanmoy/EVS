@@ -113,7 +113,7 @@ export async function anchorVoterMerkleRoot(): Promise<string> {
 
   if (voters.length === 0) return "";
 
-  const leaves = voters.map((v) => Buffer.from(v.identityHash.slice(2), "hex"));
+  const leaves = voters.map((v: { identityHash: string }) => Buffer.from(v.identityHash.slice(2), "hex"));
   const tree = new MerkleTree(leaves, (d: Buffer) => {
     const hash = ethers.keccak256(d);
     return Buffer.from(hash.slice(2), "hex");

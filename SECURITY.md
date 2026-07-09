@@ -65,3 +65,16 @@ Face embeddings are biometric data. They are stored encrypted (AES-256-GCM) and 
 
 ### Gmail SMTP rate limits
 Gmail App Passwords are subject to Gmail's sending rate limits. For high-volume elections, a dedicated transactional email service (SendGrid, AWS SES, Mailgun) should be used.
+
+---
+
+## Implementation security notes
+
+### CSRF
+This API uses stateless JSON Web Token (JWT) authentication. Tokens are sent via the `Authorization` request header — not via cookies. CSRF attacks exploit cookie-based session authentication and are **not applicable** to header-based token APIs: a cross-origin attacker cannot read a JWT from `localStorage` (blocked by the Same-Origin Policy) and cannot forge a valid `Authorization` header. Cookie-based auth is explicitly not used in this system.
+
+### Refresh token storage
+Refresh tokens are stored in `localStorage`. This is simpler to implement but is vulnerable to XSS attacks — a successful XSS could extract the refresh token. For production deployments with high security requirements, evaluate storing refresh tokens in `httpOnly` cookies (which are inaccessible to JavaScript) and implementing a CSRF double-submit cookie pattern in addition.
+
+### Admin invite URL
+Admin invite tokens are passed as query string parameters. URL query parameters may appear in browser history, server access logs, and `Referer` headers. The token is single-use and expires after 24 hours, which significantly limits the exposure window. For environments with strict audit log policies, post the token in the request body from a dedicated invite-acceptance page instead.
