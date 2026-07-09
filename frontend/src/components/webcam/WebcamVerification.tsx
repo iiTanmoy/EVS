@@ -20,6 +20,21 @@ const CONSECUTIVE_FAIL_THRESHOLD = 2;
 // Legal retention period for face embeddings after election closes
 const FACE_EMBEDDING_RETENTION_DAYS = 365;
 
+// Module-level singleton so the expensive model load is only done once
+let cocoModelSingleton: cocoSsd.ObjectDetection | null = null;
+let cocoModelLoading: Promise<cocoSsd.ObjectDetection> | null = null;
+
+function getOrLoadCocoModel(): Promise<cocoSsd.ObjectDetection> {
+  if (cocoModelSingleton) return Promise.resolve(cocoModelSingleton);
+  if (!cocoModelLoading) {
+    cocoModelLoading = cocoSsd.load().then((m) => {
+      cocoModelSingleton = m;
+      return m;
+    });
+  }
+  return cocoModelLoading;
+}
+
 export default function WebcamVerification({ mode, onSuccess, onLockout, isActive = true }: Props) {
   const webcamRef = useRef<Webcam>(null);
   const cocoModelRef = useRef<cocoSsd.ObjectDetection | null>(null);
@@ -41,7 +56,7 @@ export default function WebcamVerification({ mode, onSuccess, onLockout, isActiv
           faceapi.nets.tinyFaceDetector.loadFromUri(MODELS_URL),
           faceapi.nets.faceLandmark68TinyNet.loadFromUri(MODELS_URL),
           faceapi.nets.faceRecognitionNet.loadFromUri(MODELS_URL),
-          cocoSsd.load(),
+          getOrLoadCocoModel(),
         ]);
         cocoModelRef.current = results[3] as cocoSsd.ObjectDetection;
         setModelsLoaded(true);
@@ -193,7 +208,10 @@ export default function WebcamVerification({ mode, onSuccess, onLockout, isActiv
 
         // Run face similarity and object detection in parallel
         const [objResult, verifyResult] = await Promise.all([
-          runObjectDetection(faceBox),
+          runObjectDetection(faceBox).catch((err) => {
+            console.error("Object detection error:", err);
+            return { flagged: false, reason: "" };
+          }),
           api.post("/verify/face/verify", { embedding }).catch((err) => {
             console.error("Face verification API error:", err);
             return null;
