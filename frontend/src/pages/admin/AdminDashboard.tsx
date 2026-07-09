@@ -3,11 +3,13 @@ import { Link } from "react-router-dom";
 import { format } from "date-fns";
 import api from "../../services/api";
 import toast from "react-hot-toast";
-import type { Election } from "../../types";
+import type { Election, Candidate } from "../../types";
 
 interface Admin { id: string; email: string; role: string; active: boolean; createdAt: string; }
 interface AuditEntry { id: string; action: string; entityType: string; txHash?: string; createdAt: string; }
 type Tab = "elections" | "admins" | "audit";
+
+const emptyCandidateForm = { name: "", party: "", constituency: "" };
 
 export default function AdminDashboard() {
   const [tab, setTab] = useState<Tab>("elections");
@@ -21,6 +23,10 @@ export default function AdminDashboard() {
   const [showCreate, setShowCreate] = useState(false);
   // Invite form
   const [inviteEmail, setInviteEmail] = useState("");
+  // Candidate management
+  const [managingCandidatesFor, setManagingCandidatesFor] = useState<string | null>(null);
+  const [candidateForm, setCandidateForm] = useState(emptyCandidateForm);
+  const [addingCandidate, setAddingCandidate] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -85,6 +91,26 @@ export default function AdminDashboard() {
       load();
     } catch (err: any) {
       toast.error(err.response?.data?.error ?? "Revoke failed");
+    }
+  };
+
+  const toggleCandidatePanel = (electionId: string) => {
+    setManagingCandidatesFor((prev) => (prev === electionId ? null : electionId));
+    setCandidateForm(emptyCandidateForm);
+  };
+
+  const addCandidate = async (ev: React.FormEvent, electionId: string) => {
+    ev.preventDefault();
+    setAddingCandidate(true);
+    try {
+      await api.post(`/admin/elections/${electionId}/candidates`, candidateForm);
+      toast.success("Candidate added");
+      setCandidateForm(emptyCandidateForm);
+      load();
+    } catch (err: any) {
+      toast.error(err.response?.data?.error ?? "Failed to add candidate");
+    } finally {
+      setAddingCandidate(false);
     }
   };
 
@@ -156,8 +182,61 @@ export default function AdminDashboard() {
                     {e.status === "OPEN" && <button onClick={() => lifecycleAction(e.id, "close")} className="px-3 py-1 bg-yellow-600 text-white text-xs rounded-lg hover:bg-yellow-700">Close</button>}
                     {e.status === "CLOSED" && <button onClick={() => lifecycleAction(e.id, "tally")} className="px-3 py-1 bg-blue-600 text-white text-xs rounded-lg hover:bg-blue-700">Tally</button>}
                     {e.status === "TALLIED" && <button onClick={() => lifecycleAction(e.id, "publish")} className="px-3 py-1 bg-purple-600 text-white text-xs rounded-lg hover:bg-purple-700">Publish</button>}
+                    {e.status === "DRAFT" && (
+                      <button onClick={() => toggleCandidatePanel(e.id)} className="px-3 py-1 bg-slate-700 text-white text-xs rounded-lg hover:bg-slate-800">
+                        {managingCandidatesFor === e.id ? "Hide Candidates" : `Manage Candidates (${e.candidates?.length ?? 0})`}
+                      </button>
+                    )}
                     <Link to={`/results/${e.id}`} className="px-3 py-1 border border-slate-300 dark:border-slate-600 text-xs rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800">Results</Link>
                   </div>
+
+                  {/* ── Candidate management panel (DRAFT only) ── */}
+                  {e.status === "DRAFT" && managingCandidatesFor === e.id && (
+                    <div className="mt-4 pt-4 border-t border-slate-200 dark:border-slate-700">
+                      <h4 className="text-sm font-semibold mb-3">Candidates</h4>
+
+                      {/* Existing candidates */}
+                      {e.candidates && e.candidates.length > 0 ? (
+                        <ul className="mb-4 space-y-1">
+                          {e.candidates.map((c: Candidate) => (
+                            <li key={c.id} className="flex items-center gap-3 text-sm bg-slate-50 dark:bg-slate-800 rounded-lg px-3 py-2">
+                              <span className="font-medium">{c.name}</span>
+                              <span className="text-slate-500">{c.party}</span>
+                              <span className="text-slate-400 text-xs">· {c.constituency}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="text-xs text-slate-400 mb-4">No candidates yet. Add at least 2 before opening the election.</p>
+                      )}
+
+                      {/* Add candidate form */}
+                      <form onSubmit={(ev) => addCandidate(ev, e.id)} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        {[
+                          { key: "name", placeholder: "Candidate name" },
+                          { key: "party", placeholder: "Party" },
+                          { key: "constituency", placeholder: "Constituency" },
+                        ].map(({ key, placeholder }) => (
+                          <input
+                            key={key}
+                            type="text"
+                            placeholder={placeholder}
+                            value={(candidateForm as any)[key]}
+                            onChange={(ev) => setCandidateForm((f) => ({ ...f, [key]: ev.target.value }))}
+                            required
+                            className="px-3 py-2 text-sm border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-900"
+                          />
+                        ))}
+                        <button
+                          type="submit"
+                          disabled={addingCandidate}
+                          className="sm:col-span-3 px-4 py-2 bg-primary-600 text-white text-sm rounded-lg hover:bg-primary-700 disabled:opacity-50"
+                        >
+                          {addingCandidate ? "Adding…" : "+ Add Candidate"}
+                        </button>
+                      </form>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
