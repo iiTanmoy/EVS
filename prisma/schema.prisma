@@ -1,0 +1,202 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  VOTER
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum ElectionStatus {
+  DRAFT
+  OPEN
+  CLOSED
+  TALLIED
+  PUBLISHED
+}
+
+enum OtpPurpose {
+  REGISTRATION
+  LOGIN
+}
+
+model Voter {
+  id                String   @id @default(uuid())
+  fullName          String
+  govIdHash         String   @unique
+  email             String   @unique
+  dobHash           String
+  constituency      String
+  identityHash      String   @unique
+  walletAddress     String?
+  passwordHash      String
+  mustChangePassword Boolean @default(true)
+  role              Role     @default(VOTER)
+  isVerified        Boolean  @default(false)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  otps              Otp[]
+  votes             Vote[]
+  refreshTokens     RefreshToken[]
+  faceEmbedding     FaceEmbedding?
+  auditLogs         AuditLog[]
+
+  @@index([email])
+  @@index([identityHash])
+}
+
+model Otp {
+  id           String     @id @default(uuid())
+  voterId      String
+  voter        Voter      @relation(fields: [voterId], references: [id], onDelete: Cascade)
+  otpHash      String
+  purpose      OtpPurpose @default(REGISTRATION)
+  expiresAt    DateTime
+  usedAt       DateTime?
+  resendCount  Int        @default(0)
+  lastSentAt   DateTime   @default(now())
+  createdAt    DateTime   @default(now())
+
+  @@index([voterId])
+}
+
+model Election {
+  id           String         @id @default(uuid())
+  chainId      Int?
+  title        String
+  description  String
+  constituency String?
+  startTime    DateTime
+  endTime      DateTime
+  status       ElectionStatus @default(DRAFT)
+  txHash       String?
+  totalVotes   Int            @default(0)
+  createdBy    String
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  candidates   Candidate[]
+  votes        Vote[]
+  auditLogs    AuditLog[]
+
+  @@index([status])
+}
+
+model Candidate {
+  id           String   @id @default(uuid())
+  electionId   String
+  election     Election @relation(fields: [electionId], references: [id], onDelete: Cascade)
+  chainId      Int?
+  name         String
+  party        String
+  constituency String
+  voteCount    Int      @default(0)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  votes        Vote[]
+
+  @@index([electionId])
+}
+
+model Vote {
+  id           String    @id @default(uuid())
+  voterId      String
+  voter        Voter     @relation(fields: [voterId], references: [id])
+  electionId   String
+  election     Election  @relation(fields: [electionId], references: [id])
+  candidateId  String?
+  candidate    Candidate? @relation(fields: [candidateId], references: [id])
+  commitment   String
+  salt         String?
+  txHash       String?
+  revealed     Boolean   @default(false)
+  revealTxHash String?
+  castAt       DateTime  @default(now())
+  revealedAt   DateTime?
+
+  @@unique([voterId, electionId])
+  @@index([electionId])
+  @@index([txHash])
+}
+
+model AdminInvite {
+  id          String    @id @default(uuid())
+  token       String    @unique
+  email       String
+  invitedBy   String
+  expiresAt   DateTime
+  usedAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([token])
+}
+
+model Admin {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String
+  role         Role     @default(ADMIN)
+  inviteId     String?  @unique
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  refreshTokens RefreshToken[]
+  auditLogs     AuditLog[]
+
+  @@index([email])
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid())
+  token     String    @unique
+  voterId   String?
+  voter     Voter?    @relation(fields: [voterId], references: [id], onDelete: Cascade)
+  adminId   String?
+  admin     Admin?    @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([token])
+}
+
+model AuditLog {
+  id          String   @id @default(uuid())
+  action      String
+  entityType  String
+  entityId    String?
+  voterId     String?
+  voter       Voter?   @relation(fields: [voterId], references: [id])
+  adminId     String?
+  admin       Admin?   @relation(fields: [adminId], references: [id])
+  electionId  String?
+  election    Election? @relation(fields: [electionId], references: [id])
+  txHash      String?
+  ipAddress   String?
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  @@index([action])
+  @@index([electionId])
+  @@index([createdAt])
+}
+
+model FaceEmbedding {
+  id               String   @id @default(uuid())
+  voterId          String   @unique
+  voter            Voter    @relation(fields: [voterId], references: [id], onDelete: Cascade)
+  embeddingCipher  Bytes
+  iv               Bytes
+  consentGiven     Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  retainUntil      DateTime
+}
