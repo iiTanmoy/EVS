@@ -18,6 +18,14 @@ const verifyEmbeddingSchema = z.object({
   embedding: z.array(z.number()).min(128).max(512),
 });
 
+// ─── Check whether a face embedding exists for the authenticated voter ──────
+
+router.get("/face/status", authenticate, async (req: Request, res: Response) => {
+  const voterId = req.user!.sub;
+  const existing = await prisma.faceEmbedding.findUnique({ where: { voterId }, select: { voterId: true } });
+  res.json({ hasEmbedding: existing !== null });
+});
+
 // ─── Store face embedding at registration ──────────────────────────────────
 
 router.post("/face/store", authenticate, validate(storeEmbeddingSchema), async (req: Request, res: Response) => {

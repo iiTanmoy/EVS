@@ -10,6 +10,7 @@ import Register from "./pages/Register";
 import VerifyOTP from "./pages/VerifyOTP";
 import Login from "./pages/Login";
 import ChangePassword from "./pages/ChangePassword";
+import RegisterFace from "./pages/RegisterFace";
 import VoterDashboard from "./pages/VoterDashboard";
 import AdminDashboard from "./pages/admin/AdminDashboard";
 import ResultsPublic from "./pages/voter/ResultsPublic";
@@ -35,6 +36,14 @@ export default function App() {
             element={
               <ProtectedRoute>
                 <ChangePassword />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/register-face"
+            element={
+              <ProtectedRoute roles={["VOTER"]}>
+                <RegisterFace />
               </ProtectedRoute>
             }
           />

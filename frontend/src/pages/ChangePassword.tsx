@@ -1,11 +1,9 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useAuth } from "../store/AuthContext";
 import api from "../services/api";
 import toast from "react-hot-toast";
 
 export default function ChangePassword() {
-  const { logout } = useAuth();
   const navigate = useNavigate();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -19,9 +17,8 @@ export default function ChangePassword() {
     setLoading(true);
     try {
       await api.post("/auth/change-password", { currentPassword: current, newPassword: next });
-      toast.success("Password changed. Please log in again.");
-      logout();
-      navigate("/login");
+      toast.success("Password set! Now register your face for identity verification.");
+      navigate("/register-face");
     } catch (err: any) {
       toast.error(err.response?.data?.error ?? "Failed to change password");
     } finally {

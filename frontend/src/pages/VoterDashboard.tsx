@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { formatDistanceToNow } from "date-fns";
 import api from "../services/api";
 import WebcamVerification from "../components/webcam/WebcamVerification";
@@ -6,6 +7,7 @@ import toast from "react-hot-toast";
 import type { Election } from "../types";
 
 export default function VoterDashboard() {
+  const navigate = useNavigate();
   const [elections, setElections] = useState<Election[]>([]);
   const [selected, setSelected] = useState<Election | null>(null);
   const [selectedCandidate, setSelectedCandidate] = useState<string>("");
@@ -14,11 +16,16 @@ export default function VoterDashboard() {
   const [voting, setVoting] = useState(false);
   const [receipt, setReceipt] = useState<{ txHash?: string; voteId: string } | null>(null);
   const [showWebcam, setShowWebcam] = useState(false);
+  const [hasEmbedding, setHasEmbedding] = useState<boolean | null>(null);
 
   useEffect(() => {
     api.get<Election[]>("/public/elections")
       .then((r) => setElections(r.data.filter((e) => e.status === "OPEN")))
       .catch(console.error);
+
+    api.get<{ hasEmbedding: boolean }>("/verify/face/status")
+      .then((r) => setHasEmbedding(r.data.hasEmbedding))
+      .catch(() => setHasEmbedding(false));
   }, []);
 
   const handleCastVote = async () => {
@@ -59,6 +66,24 @@ export default function VoterDashboard() {
     <div className="max-w-5xl mx-auto px-4 py-10">
       <h1 className="text-3xl font-bold mb-2">Voter Portal</h1>
       <p className="text-slate-500 dark:text-slate-400 mb-8">Select an election, verify your identity, and cast your vote.</p>
+
+      {hasEmbedding === false && (
+        <div className="mb-6 p-4 bg-amber-50 dark:bg-amber-900/30 border border-amber-300 dark:border-amber-600 rounded-xl flex items-start gap-3">
+          <span className="text-amber-500 text-xl">⚠</span>
+          <div>
+            <p className="font-semibold text-amber-800 dark:text-amber-300 text-sm">Face identity not registered</p>
+            <p className="text-sm text-amber-700 dark:text-amber-400 mt-0.5">
+              You must register your face before you can vote. Identity verification will fail without it.
+            </p>
+            <button
+              onClick={() => navigate("/register-face")}
+              className="mt-2 px-3 py-1.5 bg-amber-600 text-white text-xs rounded-lg hover:bg-amber-700"
+            >
+              Register Face Now →
+            </button>
+          </div>
+        </div>
+      )}
 
       {elections.length === 0 && (
         <div className="text-center py-16 text-slate-500">No elections are currently open for voting.</div>
